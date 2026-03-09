@@ -1,0 +1,182 @@
+services:
+  # ---------- Databases (one per service - database per service pattern) ----------
+  mysql-user:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: userdb
+      MYSQL_USER: user
+      MYSQL_PASSWORD: userpass
+    volumes:
+      - mysql-user:/var/lib/mysql
+      - ./scripts/mysql-init/01-user-remote.sql:/docker-entrypoint-initdb.d/01-remote.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mysql-product:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: productdb
+      MYSQL_USER: product
+      MYSQL_PASSWORD: productpass
+    volumes:
+      - mysql-product:/var/lib/mysql
+      - ./scripts/mysql-init/02-product-remote.sql:/docker-entrypoint-initdb.d/01-remote.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mysql-cart:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: cartdb
+      MYSQL_USER: cart
+      MYSQL_PASSWORD: cartpass
+    volumes:
+      - mysql-cart:/var/lib/mysql
+      - ./scripts/mysql-init/03-cart-remote.sql:/docker-entrypoint-initdb.d/01-remote.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mysql-order:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: orderdb
+      MYSQL_USER: order
+      MYSQL_PASSWORD: orderpass
+    volumes:
+      - mysql-order:/var/lib/mysql
+      - ./scripts/mysql-init/04-order-remote.sql:/docker-entrypoint-initdb.d/01-remote.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mysql-payment:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: paymentdb
+      MYSQL_USER: payment
+      MYSQL_PASSWORD: paymentpass
+    volumes:
+      - mysql-payment:/var/lib/mysql
+      - ./scripts/mysql-init/05-payment-remote.sql:/docker-entrypoint-initdb.d/01-remote.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------- Microservices ----------
+  user-service:
+    build: ./services/user-service
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-user:3306/userdb
+      SPRING_DATASOURCE_USERNAME: user
+      SPRING_DATASOURCE_PASSWORD: userpass
+    depends_on:
+      mysql-user:
+        condition: service_healthy
+
+  product-service:
+    build: ./services/product-service
+    ports:
+      - "8001:8001"
+    environment:
+      DATABASE_URL: mysql+pymysql://product:productpass@mysql-product:3306/productdb
+    depends_on:
+      mysql-product:
+        condition: service_healthy
+
+  cart-service:
+    build: ./services/cart-service
+    ports:
+      - "8002:8002"
+    environment:
+      DATABASE_URL: mysql+pymysql://cart:cartpass@mysql-cart:3306/cartdb
+    depends_on:
+      mysql-cart:
+        condition: service_healthy
+
+  order-service:
+    build: ./services/order-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-order:3306/orderdb
+      SPRING_DATASOURCE_USERNAME: order
+      SPRING_DATASOURCE_PASSWORD: orderpass
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      mysql-order:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  payment-service:
+    build: ./services/payment-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-payment:3306/paymentdb
+      SPRING_DATASOURCE_USERNAME: payment
+      SPRING_DATASOURCE_PASSWORD: paymentpass
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      mysql-payment:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  api-gateway:
+    build: ./services/api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      USER_SERVICE_URL: http://user-service:8081
+      PRODUCT_SERVICE_URL: http://product-service:8001
+      CART_SERVICE_URL: http://cart-service:8002
+      ORDER_SERVICE_URL: http://order-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+    depends_on:
+      - user-service
+      - product-service
+      - cart-service
+      - order-service
+      - payment-service
+
+volumes:
+  mysql-user:
+  mysql-product:
+  mysql-cart:
+  mysql-order:
+  mysql-payment:
